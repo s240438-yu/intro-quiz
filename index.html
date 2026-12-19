@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>イントロクイズ（Apple Music 試聴版）</title>
+<style>
+:root{--bg:#f6f5fb;--card:#fff;--text:#1d1b2e;--sub:#6b6880;--accent:#5b4bdb;--accent2:#ece9ff;--ok:#1f9d63;--ng:#d6433b;--line:#dcd9ec}
+@media (prefers-color-scheme:dark){:root{--bg:#14131f;--card:#1f1d30;--text:#f0eefc;--sub:#a19db8;--accent:#8c7dff;--accent2:#2d2a4a;--ok:#46c28a;--ng:#ff7068;--line:#34314f;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;line-height:1.6}
+main{max-width:560px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:1.5rem;margin:8px 0 4px}
+.sub{color:var(--sub);font-size:.9rem;margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
+label{display:block;font-size:.85rem;color:var(--sub);margin:12px 0 4px}
+select,input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:#fff;font-weight:600}
+button.ghost{background:var(--accent2);color:var(--accent)}
+button:disabled{opacity:.45;cursor:default}
+.play{width:100%;font-size:1.2rem;padding:18px;margin-top:6px}
+.hidden{display:none}
+.meta{display:flex;justify-content:space-between;color:var(--sub);font-size:.9rem;margin-bottom:10px}
+.bars{display:flex;gap:6px;margin:12px 0}.bars i{flex:1;height:8px;border-radius:4px;background:var(--line)}.bars i.on{background:var(--accent)}
+.choice{display:block;width:100%;text-align:left;background:var(--card);color:var(--text);border:1px solid var(--line);margin-top:10px;font-weight:500;word-break:break-all}
+.choice.ok{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 18%,var(--card))}
+.choice.ng{border-color:var(--ng);background:color-mix(in srgb,var(--ng) 18%,var(--card))}
+.fb{font-weight:700;margin:14px 0 6px}.fb.ok{color:var(--ok)}.fb.ng{color:var(--ng)}
+.art{display:flex;gap:12px;align-items:center;margin:8px 0 12px}
+.art img{width:84px;height:84px;border-radius:10px;background:var(--line)}
+.art a{color:var(--accent);font-size:.9rem}
+.big{font-size:3rem;font-weight:800;color:var(--accent);text-align:center;margin:6px 0}
+ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
+.err{color:var(--ng);font-size:.9rem;margin:10px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>🎧 イントロクイズ</h1>
+<p class="sub">Apple Music（iTunes）の約30秒の試聴音源から出題します。</p>
+
+<section id="setup">
+  <div class="card">
+    <label for="artist" style="margin-top:0">アーティスト名</label>
+    <input type="text" id="artist" value="SixTONES">
+    <label for="num">出題数</label>
+    <select id="num"><option>5</option><option selected>10</option><option>20</option><option value="999">全部</option></select>
+    <label for="mode">再生位置</label>
+    <select id="mode"><option value="head">曲の頭（イントロ）</option><option value="rand">ランダムな位置（難しい）</option></select>
+    <button id="start" class="play" style="margin-top:16px">曲を検索してスタート</button>
+    <div id="err" class="err"></div>
+  </div>
+</section>
+
+<section id="game" class="hidden">
+  <div class="card">
+    <div class="meta"><span id="qno"></span><span id="score"></span></div>
+    <div class="bars" id="bars"></div>
+    <div id="len" class="sub" style="margin:0"></div>
+    <button class="play" id="play">▶ 再生</button>
+    <div style="margin-top:10px"><button class="ghost" id="hint" style="width:100%">もっと長く聴く（−1点）</button></div>
+    <div id="choices"></div>
+    <div id="result" class="hidden">
+      <div class="fb" id="fb"></div>
+      <div class="art"><img id="cover" alt=""><div><div id="tname" style="font-weight:700"></div><a id="link" target="_blank" rel="noopener">Apple Music で開く</a></div></div>
+      <button id="next" class="play">次へ</button>
+    </div>
+  </div>
+</section>
+
+<section id="end" class="hidden">
+  <div class="card">
+    <div class="sub" style="text-align:center;margin:0">結果</div>
+    <div class="big" id="final"></div>
+    <div id="rank" style="text-align:center;font-weight:700"></div>
+    <ul class="log" id="log"></ul>
+    <button id="again" class="play">もう一度あそぶ</button>
+  </div>
+</section>
+</main>
+
+<audio id="au" preload="auto"></audio>
+
+<script>
+(function(){
+  var STAGES=[1,2,4,8,15], songs=[], queue=[], q=0, stage=0, score=0, answered=false, log=[], timer=null, ready=false;
+  var $=function(id){return document.getElementById(id)}, au=$("au");
+  function show(id){["setup","game","end"].forEach(function(s){$(s).classList.toggle("hidden",s!==id)})}
+  function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}return a}
+
+  // JSONP（file:// で開いても CORS に左右されない）
+  function jsonp(url){
+    return new Promise(function(res,rej){
+      var cb="cb"+Date.now(),s=document.createElement("script");
+      var to=setTimeout(function(){cleanup();rej(new Error("timeout"))},12000);
+      function cleanup(){clearTimeout(to);delete window[cb];s.remove()}
+      window[cb]=function(d){cleanup();res(d)};
+      s.onerror=function(){cleanup();rej(new Error("network"))};
+      s.src=url+"&callback="+cb;document.head.appendChild(s);
+    });
+  }
+  // まず fetch、だめなら JSONP
+  function search(url){
+    return fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
+      .catch(function(e1){return jsonp(url).catch(function(e2){throw new Error("fetch: "+e1.message+" / jsonp: "+e2.message)})});
+  }
+  function norm(n){return n.toLowerCase().replace(/\s*[\(\[（].*?[\)\]）]\s*/g,"").replace(/\s*-\s*(ep|single|instrumental).*$/i,"").trim()}
+
+  $("start").onclick=function(){
+    var term=$("artist").value.trim();if(!term)return;
+    $("err").textContent="";$("start").disabled=true;$("start").textContent="検索中…";
+    search("https://itunes.apple.com/search?term="+encodeURIComponent(term)+"&country=JP&media=music&entity=song&attribute=artistTerm&limit=200")
+    .then(function(d){
+      var seen={},list=[];
+      (d.results||[]).forEach(function(r){
+        if(!r.previewUrl||!r.trackName)return;
+        if(/instrumental|karaoke|inst\./i.test(r.trackName))return;
+        var k=norm(r.trackName);if(seen[k])return;seen[k]=1;
+        list.push({name:r.trackName,url:r.previewUrl,art:(r.artworkUrl100||"").replace("100x100","300x300"),link:r.trackViewUrl});
+      });
+      songs=list;
+      if(songs.length<4)throw new Error("few");
+      begin();
+    }).catch(function(e){
+      $("err").textContent=e.message==="few"?"曲が4曲以上見つかりませんでした。アーティスト名を変えてみてください。":"検索に失敗しました。ネットワーク接続を確認してください。（詳細："+e.message+"）";
+    }).then(function(){$("start").disabled=false;$("start").textContent="曲を検索してスタート"});
+  };
+
+  function begin(){
+    var n=Math.min(parseInt($("num").value,10),songs.length);
+    queue=shuffle(songs).slice(0,n);score=0;q=0;log=[];show("game");loadQ();
+  }
+  function bars(){var h="";for(var i=0;i<STAGES.length;i++)h+='<i class="'+(i<=stage?"on":"")+'"></i>';$("bars").innerHTML=h;
+    $("len").textContent="聴ける長さ："+STAGES[stage]+"秒　／　今の正解で "+(STAGES.length-stage)+" 点"}
+  function halt(){clearTimeout(timer);au.pause()}
+
+  function loadQ(){
+    halt();answered=false;stage=0;ready=false;
+    var cur=queue[q];
+    cur.offset=$("mode").value==="rand"?Math.random()*10:0;
+    $("result").classList.add("hidden");$("hint").disabled=false;$("play").disabled=true;$("play").textContent="読み込み中…";
+    $("qno").textContent="第 "+(q+1)+" 問 / "+queue.length;$("score").textContent="スコア "+score;bars();
+    var others=shuffle(songs.filter(function(s){return s!==cur})).slice(0,3);
+    $("choices").innerHTML="";
+    shuffle(others.concat([cur])).forEach(function(s){
+      var b=document.createElement("button");b.className="choice";b.textContent=s.name;b.onclick=function(){answer(s,b)};$("choices").appendChild(b);
+    });
+    au.onloadedmetadata=null;au.oncanplay=function(){au.oncanplay=null;ready=true;$("play").disabled=false;$("play").textContent="▶ 再生";play()};
+    au.onerror=function(){$("play").textContent="読み込みエラー。次の曲へ…";setTimeout(function(){queue.splice(q,1);if(q>=queue.length)finish();else loadQ()},1000)};
+    au.src=cur.url;au.load();
+  }
+  function play(){
+    if(!ready)return;clearTimeout(timer);
+    au.currentTime=queue[q].offset||0;
+    var p=au.play();if(p&&p.catch)p.catch(function(){$("play").textContent="▶ 再生（タップして許可）"});
+    timer=setTimeout(function(){au.pause()},STAGES[stage]*1000);
+  }
+  $("play").onclick=play;
+  $("hint").onclick=function(){
+    if(answered||stage>=STAGES.length-1)return;stage++;bars();play();
+    if(stage>=STAGES.length-1)$("hint").disabled=true;
+  };
+
+  function answer(s,btn){
+    if(answered)return;answered=true;halt();
+    var cur=queue[q],ok=s===cur,pt=ok?STAGES.length-stage:0;score+=pt;
+    log.push((ok?"○ ":"× ")+cur.name+(ok?"（"+pt+"点）":""));
+    Array.prototype.forEach.call($("choices").children,function(c){c.disabled=true;if(c.textContent===cur.name)c.classList.add("ok")});
+    if(!ok)btn.classList.add("ng");
+    $("fb").className="fb "+(ok?"ok":"ng");
+    $("fb").textContent=ok?"正解！ +"+pt+" 点":"残念…";
+    $("tname").textContent=cur.name;$("cover").src=cur.art;$("link").href=cur.link||"#";
+    $("score").textContent="スコア "+score;$("hint").disabled=true;
+    $("next").textContent=q+1>=queue.length?"結果を見る":"次へ";
+    $("result").classList.remove("hidden");stage=STAGES.length-1;bars();
+    // 答え合わせ後は続きを聴ける
+    au.currentTime=cur.offset||0;au.play().catch(function(){});
+  }
+  $("next").onclick=function(){halt();q++;if(q>=queue.length)finish();else loadQ()};
+
+  function finish(){
+    halt();var max=queue.length*STAGES.length;
+    $("final").textContent=score+" / "+max;
+    var r=score/max;$("rank").textContent=r>=.9?"🏆 イントロマスター！":r>=.6?"🎉 かなりの腕前":r>=.3?"👍 まずまず":"🎧 もっと聴き込もう";
+    $("log").innerHTML="";log.forEach(function(l){var li=document.createElement("li");li.textContent=l;$("log").appendChild(li)});
+    show("end");
+  }
+  $("again").onclick=function(){show("setup")};
+})();
+</script>
+</body>
+</html>

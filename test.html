@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>通信テスト</title>
+<style>body{font-family:system-ui,sans-serif;padding:16px;line-height:1.7;background:#14131f;color:#f0eefc}
+.r{border:1px solid #34314f;border-radius:10px;padding:10px;margin:10px 0;word-break:break-all}.ok{color:#46c28a}.ng{color:#ff7068}button{font-size:1rem;padding:12px 18px;border-radius:10px;border:0;background:#8c7dff;color:#fff}</style></head>
+<body>
+<h2>通信テスト</h2>
+<button id="go">テスト開始</button>
+<div id="out"></div>
+<script>
+var out=document.getElementById("out");
+function add(t,ok,d){var e=document.createElement("div");e.className="r";e.innerHTML=t+"： <b class='"+(ok?"ok":"ng")+"'>"+(ok?"成功":"失敗")+"</b><br>"+(d||"");out.appendChild(e)}
+function jsonp(url){return new Promise(function(res,rej){var cb="t"+Date.now(),s=document.createElement("script");var to=setTimeout(function(){rej(new Error("timeout"))},12000);window[cb]=function(d){clearTimeout(to);res(d)};s.onerror=function(){clearTimeout(to);rej(new Error("script error"))};s.src=url+"&callback="+cb;document.head.appendChild(s)})}
+document.getElementById("go").onclick=async function(){
+  out.innerHTML="";
+  add("端末情報",true,navigator.userAgent+"<br>online="+navigator.onLine+" / "+location.href);
+  try{var r=await fetch("https://api.github.com/zen");add("A. 一般の通信（api.github.com）",true,"HTTP "+r.status)}catch(e){add("A. 一般の通信（api.github.com）",false,e.message)}
+  try{await fetch("https://itunes.apple.com/search?term=test&limit=1",{mode:"no-cors"});add("B. itunes.apple.com へ到達（no-cors）",true,"到達できています")}catch(e){add("B. itunes.apple.com へ到達（no-cors）",false,e.message)}
+  try{var r2=await fetch("https://itunes.apple.com/search?term=SixTONES&country=JP&media=music&entity=song&limit=3");var j=await r2.json();add("C. 検索API（fetch）",true,"HTTP "+r2.status+" / "+j.resultCount+"件")}catch(e){add("C. 検索API（fetch）",false,e.message)}
+  try{var j2=await jsonp("https://itunes.apple.com/search?term=SixTONES&country=JP&media=music&entity=song&limit=3");add("D. 検索API（JSONP）",true,j2.resultCount+"件");
+    if(j2.results&&j2.results[0]){var u=j2.results[0].previewUrl;add("E. 試聴URLを取得",true,u);
+      var a=new Audio();a.preload="auto";a.src=u;await new Promise(function(res){a.oncanplay=function(){add("F. 音声の読み込み",true,"読み込めました");res()};a.onerror=function(){add("F. 音声の読み込み",false,"音声ホストに届きません");res()};setTimeout(res,10000)})}
+  }catch(e){add("D. 検索API（JSONP）",false,e.message)}
+  add("完了",true,"この画面のスクリーンショットを送ってください");
+};
+</script></body></html>

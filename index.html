@@ -14,12 +14,14 @@ h1{font-size:1.5rem;margin:8px 0 4px}
 .sub{color:var(--sub);font-size:.9rem;margin:0 0 16px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px}
 label{display:block;font-size:.85rem;color:var(--sub);margin:12px 0 4px}
-select,input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem}
+select,input[type=text],textarea{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:1rem;font-family:inherit}
 button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:12px 16px;background:var(--accent);color:#fff;font-weight:600}
 button.ghost{background:var(--accent2);color:var(--accent)}
 button:disabled{opacity:.45;cursor:default}
 .play{width:100%;font-size:1.2rem;padding:18px;margin-top:6px}
 .hidden{display:none}
+.chk{display:flex;align-items:center;gap:10px;font-size:1rem;color:var(--text);margin:6px 0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.chk input{width:20px;height:20px}
 .meta{display:flex;justify-content:space-between;color:var(--sub);font-size:.9rem;margin-bottom:10px}
 .bars{display:flex;gap:6px;margin:12px 0}.bars i{flex:1;height:8px;border-radius:4px;background:var(--line)}.bars i.on{background:var(--accent)}
 .choice{display:block;width:100%;text-align:left;background:var(--card);color:var(--text);border:1px solid var(--line);margin-top:10px;font-weight:500;word-break:break-all}
@@ -32,6 +34,7 @@ button:disabled{opacity:.45;cursor:default}
 .big{font-size:3rem;font-weight:800;color:var(--accent);text-align:center;margin:6px 0}
 ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
 .err{color:var(--ng);font-size:.9rem;margin:10px 0 0}
+summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -41,16 +44,32 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
 
 <section id="setup">
   <div class="card">
-    <label for="artist" style="margin-top:0">アーティスト名</label>
-    <input type="text" id="artist" value="SixTONES">
+    <label style="margin-top:0">出題するアーティスト</label>
+    <div id="artists" class="sub">読み込み中…</div>
     <label for="num">出題数</label>
     <select id="num"><option>5</option><option selected>10</option><option>20</option><option value="999">全部</option></select>
     <label for="mode">再生位置</label>
     <select id="mode"><option value="head">曲の頭（イントロ）</option><option value="rand">ランダムな位置（難しい）</option></select>
-    <button id="start" class="play" style="margin-top:16px">曲を検索してスタート</button>
-    <button id="save" class="ghost" style="width:100%;margin-top:10px">曲リストだけ保存（PC用・songs.json）</button>
+    <button id="start" class="play" style="margin-top:16px" disabled>スタート</button>
     <div id="msg" class="sub" style="margin:10px 0 0"></div>
     <div id="err" class="err"></div>
+  </div>
+  <div class="card">
+    <details><summary>🔎 直接検索して遊ぶ（PC向け）</summary>
+      <label for="artist">アーティスト名</label>
+      <input type="text" id="artist" value="SixTONES">
+      <button id="direct" class="ghost" style="width:100%;margin-top:10px">検索してスタート</button>
+    </details>
+  </div>
+  <div class="card">
+    <details><summary>🛠 曲リストを作る（PC用）</summary>
+      <p class="sub" style="margin-top:10px">1行に1組、アーティスト名を書きます。作成すると songs.json がダウンロードされるので、GitHub のリポジトリに上書きでアップロードしてください。</p>
+      <textarea id="names" rows="5">SixTONES
+ONE OK ROCK
+=LOVE</textarea>
+      <button id="build" class="ghost" style="width:100%;margin-top:10px">曲リストを作成して保存</button>
+      <div id="bmsg" class="sub" style="margin:10px 0 0;white-space:pre-line"></div>
+    </details>
   </div>
 </section>
 
@@ -64,7 +83,7 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
     <div id="choices"></div>
     <div id="result" class="hidden">
       <div class="fb" id="fb"></div>
-      <div class="art"><img id="cover" alt=""><div><div id="tname" style="font-weight:700"></div><a id="link" target="_blank" rel="noopener">Apple Music で開く</a></div></div>
+      <div class="art"><img id="cover" alt=""><div><div id="tname" style="font-weight:700"></div><div id="tart" class="sub" style="margin:0"></div><a id="link" target="_blank" rel="noopener">Apple Music で開く</a></div></div>
       <button id="next" class="play">次へ</button>
     </div>
   </div>
@@ -85,15 +104,15 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
 
 <script>
 (function(){
-  var STAGES=[1,2,4,8,15], songs=[], queue=[], q=0, stage=0, score=0, answered=false, log=[], timer=null, ready=false;
+  var STAGES=[1,2,4,8,15], saved=null, songs=[], queue=[], q=0, stage=0, score=0, answered=false, log=[], timer=null, ready=false;
   var $=function(id){return document.getElementById(id)}, au=$("au");
   function show(id){["setup","game","end"].forEach(function(s){$(s).classList.toggle("hidden",s!==id)})}
   function shuffle(a){a=a.slice();for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1));var t=a[i];a[i]=a[j];a[j]=t}return a}
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 
-  // JSONP（file:// で開いても CORS に左右されない）
   function jsonp(url){
     return new Promise(function(res,rej){
-      var cb="cb"+Date.now(),s=document.createElement("script");
+      var cb="cb"+Date.now()+Math.floor(Math.random()*1e4),s=document.createElement("script");
       var to=setTimeout(function(){cleanup();rej(new Error("timeout"))},12000);
       function cleanup(){clearTimeout(to);delete window[cb];s.remove()}
       window[cb]=function(d){cleanup();res(d)};
@@ -101,48 +120,77 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
       s.src=url+"&callback="+cb;document.head.appendChild(s);
     });
   }
-  // まず fetch、だめなら JSONP
   function search(url){
     return fetch(url).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})
       .catch(function(e1){return jsonp(url).catch(function(e2){throw new Error("fetch: "+e1.message+" / jsonp: "+e2.message)})});
   }
   function norm(n){return n.toLowerCase().replace(/\s*[\(\[（].*?[\)\]）]\s*/g,"").replace(/\s*-\s*(ep|single|instrumental).*$/i,"").trim()}
+  function key(s){return String(s).normalize("NFKC").toLowerCase().replace(/\s+/g,"")}
 
   function fetchList(term){
     return search("https://itunes.apple.com/search?term="+encodeURIComponent(term)+"&country=JP&media=music&entity=song&attribute=artistTerm&limit=200").then(function(d){
-      var seen={},list=[];
-      (d.results||[]).forEach(function(r){
-        if(!r.previewUrl||!r.trackName)return;
-        if(/instrumental|karaoke|inst\./i.test(r.trackName))return;
-        var k=norm(r.trackName);if(seen[k])return;seen[k]=1;
-        list.push({name:r.trackName,url:r.previewUrl,art:(r.artworkUrl100||"").replace("100x100","300x300"),link:r.trackViewUrl});
+      var all=(d.results||[]).filter(function(r){return r.previewUrl&&r.trackName&&!/instrumental|karaoke|inst\./i.test(r.trackName)});
+      var k=key(term),mine=all.filter(function(r){return key(r.artistName||"").indexOf(k)>=0});
+      var src=mine.length>=4?mine:all,seen={},list=[];
+      src.forEach(function(r){
+        var n=norm(r.trackName);if(seen[n])return;seen[n]=1;
+        list.push({name:r.trackName,url:r.previewUrl,art:(r.artworkUrl100||"").replace("100x100","300x300"),link:r.trackViewUrl,artist:term});
       });
       if(list.length<4)throw new Error("few");
       return list;
     });
   }
-  function failMsg(e){return e.message==="few"?"曲が4曲以上見つかりませんでした。アーティスト名を変えてみてください。":"検索に失敗しました。ネットワーク接続を確認してください。（詳細："+e.message+"）"}
-  function saved(){return fetch("songs.json").then(function(r){if(!r.ok)throw new Error("nofile");return r.json()}).then(function(l){if(!l||l.length<4)throw new Error("nofile");return l})}
+  function failMsg(e){return e.message==="few"?"曲が4曲以上見つかりませんでした。アーティスト名を変えてみてください。":"検索に失敗しました。（詳細："+e.message+"）"}
+
+  // 保存済みリストの読み込み
+  fetch("songs.json").then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){
+    if(Array.isArray(j))j={artists:{"保存済み":j.map(function(s){s.artist=s.artist||"保存済み";return s})}};
+    saved=j.artists;var h="";
+    Object.keys(saved).forEach(function(a,i){h+='<label class="chk"><input type="checkbox" class="ac" value="'+i+'" checked> <span></span></label>'});
+    $("artists").innerHTML=h;$("artists").className="";
+    Array.prototype.forEach.call(document.querySelectorAll(".ac"),function(c,i){var a=Object.keys(saved)[i];c.nextElementSibling.textContent=a+"（"+saved[a].length+"曲）"});
+    $("start").disabled=false;
+  }).catch(function(){
+    $("artists").textContent="保存済みの曲リスト（songs.json）がありません。下の「曲リストを作る」か「直接検索」を使ってください。";
+  });
 
   $("start").onclick=function(){
-    var term=$("artist").value.trim();if(!term)return;
-    $("err").textContent="";$("msg").textContent="";$("start").disabled=true;$("start").textContent="検索中…";
-    fetchList(term).catch(function(e){return saved().then(function(l){$("msg").textContent="検索できなかったため、保存済みの曲リスト（songs.json）を使います。";return l}).catch(function(){throw e})})
-    .then(function(l){songs=l;begin()}).catch(function(e){$("err").textContent=failMsg(e)})
-    .then(function(){$("start").disabled=false;$("start").textContent="曲を検索してスタート"});
+    var names=Object.keys(saved),pool=[];
+    Array.prototype.forEach.call(document.querySelectorAll(".ac"),function(c){if(c.checked)pool=pool.concat(saved[names[c.value]])});
+    $("err").textContent="";
+    if(pool.length<4){$("err").textContent="アーティストを選んでください（合計4曲以上）。";return}
+    begin(pool);
   };
-  $("save").onclick=function(){
+  $("direct").onclick=function(){
     var term=$("artist").value.trim();if(!term)return;
-    $("err").textContent="";$("msg").textContent="検索中…";
-    fetchList(term).then(function(l){
-      var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(l)],{type:"application/json"}));a.download="songs.json";document.body.appendChild(a);a.click();a.remove();
-      $("msg").textContent=l.length+" 曲を songs.json として保存しました。";
-    }).catch(function(e){$("msg").textContent="";$("err").textContent=failMsg(e)});
+    $("err").textContent="";$("direct").disabled=true;$("direct").textContent="検索中…";
+    fetchList(term).then(begin).catch(function(e){$("err").textContent=failMsg(e)})
+      .then(function(){$("direct").disabled=false;$("direct").textContent="検索してスタート"});
+  };
+  $("build").onclick=function(){
+    var names=$("names").value.split(/[\n,、，]+/).map(function(s){return s.trim()}).filter(Boolean);
+    if(!names.length)return;
+    var out={},lines=[];$("build").disabled=true;
+    function upd(){$("bmsg").textContent=lines.join("\n")}
+    (async function(){
+      for(var i=0;i<names.length;i++){
+        lines.push(names[i]+"：検索中…");upd();
+        try{var l=await fetchList(names[i]);out[names[i]]=l;lines[lines.length-1]=names[i]+"："+l.length+" 曲"}
+        catch(e){lines[lines.length-1]=names[i]+"：失敗（"+failMsg(e)+"）"}
+        upd();if(i<names.length-1)await sleep(2000);
+      }
+      if(Object.keys(out).length){
+        var a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify({artists:out})],{type:"application/json"}));
+        a.download="songs.json";document.body.appendChild(a);a.click();a.remove();
+        lines.push("songs.json を保存しました。GitHub にアップロードしてください。");upd();
+      }
+      $("build").disabled=false;
+    })();
   };
 
-  function begin(){
-    var n=Math.min(parseInt($("num").value,10),songs.length);
-    queue=shuffle(songs).slice(0,n);score=0;q=0;log=[];show("game");loadQ();
+  function begin(pool){
+    songs=pool;var n=Math.min(parseInt($("num").value,10),pool.length);
+    queue=shuffle(pool).slice(0,n);score=0;q=0;log=[];show("game");loadQ();
   }
   function bars(){var h="";for(var i=0;i<STAGES.length;i++)h+='<i class="'+(i<=stage?"on":"")+'"></i>';$("bars").innerHTML=h;
     $("len").textContent="聴ける長さ："+STAGES[stage]+"秒　／　今の正解で "+(STAGES.length-stage)+" 点"}
@@ -154,12 +202,13 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
     cur.offset=$("mode").value==="rand"?Math.random()*10:0;
     $("result").classList.add("hidden");$("hint").disabled=false;$("play").disabled=true;$("play").textContent="読み込み中…";
     $("qno").textContent="第 "+(q+1)+" 問 / "+queue.length;$("score").textContent="スコア "+score;bars();
-    var others=shuffle(songs.filter(function(s){return s!==cur})).slice(0,3);
+    var same=shuffle(songs.filter(function(s){return s!==cur&&s.artist===cur.artist})),rest=shuffle(songs.filter(function(s){return s!==cur&&s.artist!==cur.artist}));
+    var others=same.concat(rest).slice(0,3);
     $("choices").innerHTML="";
     shuffle(others.concat([cur])).forEach(function(s){
       var b=document.createElement("button");b.className="choice";b.textContent=s.name;b.onclick=function(){answer(s,b)};$("choices").appendChild(b);
     });
-    au.onloadedmetadata=null;au.oncanplay=function(){au.oncanplay=null;ready=true;$("play").disabled=false;$("play").textContent="▶ 再生";play()};
+    au.oncanplay=function(){au.oncanplay=null;ready=true;$("play").disabled=false;$("play").textContent="▶ 再生";play()};
     au.onerror=function(){$("play").textContent="読み込みエラー。次の曲へ…";setTimeout(function(){queue.splice(q,1);if(q>=queue.length)finish();else loadQ()},1000)};
     au.src=cur.url;au.load();
   }
@@ -178,16 +227,16 @@ ul.log{padding-left:1.1em;margin:8px 0;color:var(--sub);font-size:.9rem}
   function answer(s,btn){
     if(answered)return;answered=true;halt();
     var cur=queue[q],ok=s===cur,pt=ok?STAGES.length-stage:0;score+=pt;
-    log.push((ok?"○ ":"× ")+cur.name+(ok?"（"+pt+"点）":""));
+    log.push((ok?"○ ":"× ")+cur.name+(cur.artist&&cur.artist!=="保存済み"?" / "+cur.artist:"")+(ok?"（"+pt+"点）":""));
     Array.prototype.forEach.call($("choices").children,function(c){c.disabled=true;if(c.textContent===cur.name)c.classList.add("ok")});
     if(!ok)btn.classList.add("ng");
     $("fb").className="fb "+(ok?"ok":"ng");
     $("fb").textContent=ok?"正解！ +"+pt+" 点":"残念…";
-    $("tname").textContent=cur.name;$("cover").src=cur.art;$("link").href=cur.link||"#";
+    $("tname").textContent=cur.name;$("tart").textContent=cur.artist&&cur.artist!=="保存済み"?cur.artist:"";
+    $("cover").src=cur.art;$("link").href=cur.link||"#";
     $("score").textContent="スコア "+score;$("hint").disabled=true;
     $("next").textContent=q+1>=queue.length?"結果を見る":"次へ";
     $("result").classList.remove("hidden");stage=STAGES.length-1;bars();
-    // 答え合わせ後は続きを聴ける
     au.currentTime=cur.offset||0;au.play().catch(function(){});
   }
   $("next").onclick=function(){halt();q++;if(q>=queue.length)finish();else loadQ()};
